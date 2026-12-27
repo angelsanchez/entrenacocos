@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "entrenacocos",
+  "pages_build_output_dir": "./public",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [
+    {
+      "binding": "entrenacocos",
+      "database_name": "entrenacocos",
+      "database_id": "8f25d2c0-d005-482f-8ba5-1fa5265bf9df"
+    }
+  ]
+}

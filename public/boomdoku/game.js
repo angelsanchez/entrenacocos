@@ -235,6 +235,7 @@
           (!record && previous ? ` · récord ${fmt(previous)}` : '');
         $('win-board').innerHTML = miniBoard();
         confetti($('confetti'), COLORS); sfx.win(); show('win');
+        Ranking.submit($('win-rank'), 'boomdoku', G.level, time);
       } else {
         $('lose-summary').textContent = `Encontraste ${foundRegions().size} de ${G.n} minas en ${fmt(time)} · ${NAMES[G.level]}`;
         $('lose-board').innerHTML = miniBoard();
@@ -327,6 +328,7 @@
     restartTimer = setTimeout(resetRestart, 2500);
   });
   $('exit').addEventListener('click', goHome);
+  $('ranking').addEventListener('click', () => Ranking.open('boomdoku', store.level));
   document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goHome));
   document.querySelectorAll('[data-again]').forEach(b => b.addEventListener('click', () => newGame(G.level)));
   document.querySelectorAll('.levels button').forEach(b => b.addEventListener('click', () => selectLevel(b.dataset.level)));

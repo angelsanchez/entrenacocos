@@ -178,6 +178,7 @@
           (!record && previous ? ` · récord ${fmt(previous)}` : '');
         $('win-board').innerHTML = miniBoard();
         confetti($('confetti'), COLORS); sfx.win(); show('win');
+        Ranking.submit($('win-rank'), 'sudoku', G.level, time);
       } else {
         const todo = G.puzzle.filter(v => !v).length, done = G.values.filter(Boolean).length - (81 - todo);
         $('lose-summary').textContent = `Rellenaste ${done} de ${todo} casillas en ${fmt(time)} · ${NAMES[G.level]}`;
@@ -206,6 +207,7 @@
   $('notes').addEventListener('click', () => setNoteMode(!noteMode));
   $('erase').addEventListener('click', erase);
   $('exit').addEventListener('click', goHome);
+  $('ranking').addEventListener('click', () => Ranking.open('sudoku', store.level));
   document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goHome));
   document.querySelectorAll('[data-again]').forEach(b => b.addEventListener('click', () => newGame(G.level)));
   document.querySelectorAll('.levels button').forEach(b => b.addEventListener('click', () => selectLevel(b.dataset.level)));

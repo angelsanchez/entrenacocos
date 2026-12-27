@@ -43,6 +43,7 @@
     <div class="actions">
       <button class="btn primary" id="play">Jugar</button>
       <button class="btn" id="resume" hidden>Continuar partida</button>
+      <button class="btn" id="ranking">Ranking global</button>
     </div>
 
     <details class="rules">
@@ -89,6 +90,7 @@
     <output class="big" id="win-time"></output>
     <p class="summary" id="win-summary"></p>
     <div class="mini" id="win-board"></div>
+    <div class="rank-box" id="win-rank" aria-live="polite"></div>
     <div class="actions">
       <button class="btn primary" data-again>Volver a jugar</button>
       <button class="btn" data-home>Inicio</button>
@@ -110,6 +112,7 @@
 </main>
 <!-- /APP -->
 <script src="../common.js"></script>
+<script src="../ranking.js"></script>
 <script src="generator.js"></script>
 <script src="boards.js"></script>
 <script src="game.js"></script>
