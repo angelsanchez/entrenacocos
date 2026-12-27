@@ -1,0 +1,20 @@
+/* Ajustes propios del Sudoku sobre el tema compartido (../theme.css) */
+.board.sudoku { grid-template-columns: repeat(9, 1fr); grid-template-rows: repeat(9, 1fr); touch-action: manipulation; }
+.sudoku .cell { font-size: clamp(17px, 5.6vmin, 28px); font-weight: 600; line-height: 1; color: #26309c; }
+.sudoku .cell.given { color: var(--ink); font-weight: 900; }
+.sudoku .cell.peer { box-shadow: inset 0 0 0 100px rgba(22, 25, 50, .13), inset 0 0 0 .5px rgba(22, 25, 50, .35); }
+.sudoku .cell.same { box-shadow: inset 0 0 0 100px rgba(255, 255, 255, .6), inset 0 0 0 .5px rgba(22, 25, 50, .35); }
+.sudoku .cell.selected { box-shadow: inset 0 0 0 3px var(--ink), inset 0 0 0 100px #fff; }
+.sudoku .cell.error { color: #d1002c; font-weight: 900; }
+.sudoku .cell.placed span { animation: pop .35s ease-out; }
+.notes { position: absolute; inset: 1px; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); place-items: center; font-size: clamp(9px, 2.6vmin, 12px); font-weight: 700; color: var(--ink); }
+.tools { display: flex; gap: 10px; }
+.tools .chip[aria-pressed="true"] { background: var(--spark); color: var(--ink); font-weight: 700; }
+.pad { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; width: 100%; }
+.pad button { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 7px 0; border: 0; border-radius: 10px; background: var(--panel); font-size: 24px; font-weight: 800; }
+.pad small { font-size: 10px; font-weight: 500; color: var(--muted); }
+.pad button:disabled { opacity: .25; cursor: default; }
+.blast.broken { fill: var(--danger); }
+.blast.broken path { fill: none; stroke: var(--bg); stroke-width: 1.6; }
+#game .board-wrap { max-width: min(100%, max(270px, calc(100vh - 320px))); }
+@media (prefers-reduced-motion: reduce) { .sudoku .cell.placed span { animation: none; } }

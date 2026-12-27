@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1d2245">
+<title>Boomdoku</title>
+<link rel="stylesheet" href="../theme.css">
+</head>
+<body>
+<!-- APP -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-bomb" viewBox="0 0 100 100">
+    <path d="M63 33 Q68 14 84 17" fill="none" stroke="#d9a066" stroke-width="6" stroke-linecap="round"/>
+    <rect x="52" y="27" width="21" height="17" rx="4" transform="rotate(38 62 36)" fill="#4a5180"/>
+    <circle cx="45" cy="60" r="31" fill="#161932"/>
+    <path d="M26 55 Q29 41 43 38" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="6" stroke-linecap="round"/>
+    <path class="spark" d="M85 4 L89 13 L98 17 L89 21 L85 30 L81 21 L72 17 L81 13Z" fill="#ffc53d"/>
+  </symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24">
+    <path d="M12 21C5 16 2 12.5 2 8.5 2 5.4 4.400 3 7.400 3c1.900 0 3.600 1 4.600 2.600C13 4 14.700 3 16.600 3 19.600 3 22 5.400 22 8.500c0 4-3 7.500-10 12.500z"/>
+  </symbol>
+</svg>
+
+<main id="app">
+  <!-- 1 · INICIO -->
+  <section class="screen" id="home">
+    <a class="back" href="../index.html">‹ Juegos</a>
+    <header class="brand">
+      <h1 class="logo" aria-label="Boomdoku">
+        <span aria-hidden="true">B<svg><use href="#i-bomb"/></svg><svg><use href="#i-bomb"/></svg>M</span><span aria-hidden="true">DOKU</span>
+      </h1>
+      <p>Una mina por fila, columna y color. Sin que se toquen.</p>
+    </header>
+
+    <div class="levels" role="radiogroup" aria-label="Nivel">
+      <button role="radio" data-level="easy"><b>Fácil</b><small>5 × 5</small></button>
+      <button role="radio" data-level="medium"><b>Media</b><small>7 × 7</small></button>
+      <button role="radio" data-level="hard"><b>Difícil</b><small>10 × 10</small></button>
+    </div>
+    <p class="best" id="home-best"></p>
+
+    <div class="actions">
+      <button class="btn primary" id="play">Jugar</button>
+      <button class="btn" id="resume" hidden>Continuar partida</button>
+    </div>
+
+    <details class="rules">
+      <summary>Cómo se juega</summary>
+      <ul>
+        <li>Hay exactamente una mina en cada fila, cada columna y cada región de color.</li>
+        <li>Dos minas nunca se tocan, tampoco en diagonal.</li>
+        <li><b>Toca</b> o <b>arrastra</b> para marcar con X las casillas que descartas. Si empiezas sobre una X, borras.</li>
+        <li><b>Doble toque</b> donde creas que hay una mina. Si fallas, pierdes una vida.</li>
+        <li>Con teclado: flechas para moverte, espacio para la X, Intro para destapar.</li>
+      </ul>
+    </details>
+
+    <div class="settings">
+      <button id="set-sound" aria-pressed="true">Sonido</button>
+      <button id="set-haptics" aria-pressed="true">Vibración</button>
+    </div>
+  </section>
+
+  <!-- 2 · JUEGO -->
+  <section class="screen" id="game" hidden>
+    <div class="topbar">
+      <button class="chip" id="exit">‹ Inicio</button>
+      <output class="timer" id="timer">00:00</output>
+      <button class="chip" id="restart">Nuevo</button>
+    </div>
+    <div class="hud">
+      <div class="lives" id="lives" role="img"></div>
+      <span class="level-name" id="level-name"></span>
+    </div>
+    <div class="mines" id="mines" role="img"></div>
+    <div class="board-wrap">
+      <div class="board" id="board" role="grid" aria-label="Tablero"></div>
+    </div>
+    <p class="hint">Toca o arrastra para descartar · Doble toque para destapar una mina</p>
+    <p class="sr" id="live" aria-live="polite"></p>
+  </section>
+
+  <!-- 3 · VICTORIA -->
+  <section class="screen end" id="win" hidden>
+    <div class="confetti" id="confetti" aria-hidden="true"></div>
+    <p class="record" id="record" hidden>¡Nuevo récord!</p>
+    <h2>Campo despejado</h2>
+    <output class="big" id="win-time"></output>
+    <p class="summary" id="win-summary"></p>
+    <div class="mini" id="win-board"></div>
+    <div class="actions">
+      <button class="btn primary" data-again>Volver a jugar</button>
+      <button class="btn" data-home>Inicio</button>
+    </div>
+  </section>
+
+  <!-- 4 · DERROTA -->
+  <section class="screen end" id="lose" hidden>
+    <svg class="blast" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-bomb"/></svg>
+    <h2>¡Boom!</h2>
+    <p class="summary" id="lose-summary"></p>
+    <div class="mini" id="lose-board"></div>
+    <p class="legend">Atenuadas: las minas que te faltaban</p>
+    <div class="actions">
+      <button class="btn primary" data-again>Volver a jugar</button>
+      <button class="btn" data-home>Inicio</button>
+    </div>
+  </section>
+</main>
+<!-- /APP -->
+<script src="../common.js"></script>
+<script src="generator.js"></script>
+<script src="boards.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
