@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#1d2245">
 <title>Boomdoku</title>
 <link rel="stylesheet" href="../theme.css">
+<link rel="stylesheet" href="boomdoku.css">
 </head>
 <body>
 <!-- APP -->
@@ -35,10 +36,10 @@
 
     <div class="levels" role="radiogroup" aria-label="Nivel">
       <button role="radio" data-level="easy"><b>Fácil</b><small>5 × 5</small></button>
-      <button role="radio" data-level="medium"><b>Media</b><small>7 × 7</small></button>
-      <button role="radio" data-level="hard"><b>Difícil</b><small>10 × 10</small></button>
+      <button role="radio" data-level="medium"><b>Media</b><small>10 × 10</small></button>
+      <button role="radio" data-level="hard"><b>Difícil</b><small>12 × 12</small></button>
     </div>
-    <p class="best" id="home-best"></p>
+    <div class="records" id="records" aria-live="polite"></div>
 
     <div class="actions">
       <button class="btn primary" id="play">Jugar</button>
@@ -53,6 +54,10 @@
         <li>Dos minas nunca se tocan, tampoco en diagonal.</li>
         <li><b>Toca</b> o <b>arrastra</b> para marcar con X las casillas que descartas. Si empiezas sobre una X, borras.</li>
         <li><b>Doble toque</b> donde creas que hay una mina. Si fallas, pierdes una vida.</li>
+        <li><b>Por dónde empezar:</b> siempre hay un color de una sola casilla. Ahí va una mina.</li>
+        <li><b>Truco:</b> si un color solo cabe en una fila o columna, descarta el resto de esa línea.</li>
+        <li><b>Truco:</b> si dos columnas solo tienen dos colores, esos colores no tienen mina fuera de ellas. Vale igual con filas y con tres.</li>
+        <li>Si llevas un rato sin acertar, aparece una pista. Solo una por partida.</li>
         <li>Con teclado: flechas para moverte, espacio para la X, Intro para destapar.</li>
       </ul>
     </details>
@@ -78,7 +83,11 @@
     <div class="board-wrap">
       <div class="board" id="board" role="grid" aria-label="Tablero"></div>
     </div>
-    <p class="hint">Toca o arrastra para descartar · Doble toque para destapar una mina</p>
+    <div class="help">
+      <p class="hint" id="how">Toca o arrastra para descartar · Doble toque para destapar una mina</p>
+      <p class="clue-text" id="clue-text" hidden></p>
+      <button class="chip clue" id="clue" hidden>Ver una pista</button>
+    </div>
     <p class="sr" id="live" aria-live="polite"></p>
   </section>
 

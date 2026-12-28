@@ -1,11 +1,18 @@
-/* Ranking global: apodo, envío de tiempos y tabla. Si no hay conexión, el juego sigue igual. */
+/* Ranking global: perfil (apodo y avatar), récords de la portada, envío de tiempos y tabla. Si no hay conexión, el juego sigue igual. */
 const Ranking = (() => {
   'use strict';
 
   const KEY = 'entrenacocos.player';
   const LEVELS = { easy: 'Fácil', medium: 'Media', hard: 'Difícil' };
   const GAMES = { boomdoku: 'Boomdoku', sudoku: 'Sudoku' };
-  const data = { id: null, name: '', pending: {} };
+  // Boomdoku cambió Media y Difícil de tamaño: tienen clasificación nueva en el servidor.
+  const API_LEVEL = { boomdoku: { medium: 'medium10', hard: 'hard12' } };
+  const apiLevel = (game, level) => API_LEVEL[game]?.[level] || level;
+  // La misma lista que en functions/api/scores.js
+  const AVATARS = { '🦉': 'Búho', '🐍': 'Serpiente', '🦊': 'Zorro', '🐼': 'Panda', '🐸': 'Rana', '🐯': 'Tigre', '🦁': 'León', '🐨': 'Koala',
+    '🐙': 'Pulpo', '🦄': 'Unicornio', '🐢': 'Tortuga', '🐧': 'Pingüino', '🐝': 'Abeja', '🦋': 'Mariposa', '🐬': 'Delfín', '🦖': 'Dinosaurio' };
+  const NO_AVATAR = '🐾';
+  const data = { id: null, name: '', avatar: '', pending: {}, unsynced: false };
   try { Object.assign(data, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { /* sin almacenamiento */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* ignorar */ } };
 
@@ -34,26 +41,119 @@ const Ranking = (() => {
     const best = Math.min(timeMs, data.pending[key] ?? Infinity);
     data.pending[key] = best; save();
     try {
-      const result = await api('', { method: 'POST', body: JSON.stringify({ game, level, playerId: data.id, name: data.name, timeMs: best }) });
+      const result = await api('', { method: 'POST', body: JSON.stringify({ game, level, playerId: data.id, name: data.name, avatar: data.avatar, timeMs: best }) });
       delete data.pending[key]; save();
+      refreshHome();
       return result;
     } catch (error) {
       if (error.status === 400) { delete data.pending[key]; save(); }   // rechazado: no insistir
       throw error;
     }
   }
-  function flush() {
+  async function syncProfile() {
+    if (!data.unsynced || !data.id || !data.avatar) return;
+    try { await api('', { method: 'PUT', body: JSON.stringify({ name: data.name, avatar: data.avatar }) }); data.unsynced = false; save(); refreshHome(); }
+    catch (e) { if (e.status === 400) { data.unsynced = false; save(); } }
+  }
+  async function flush() {
     if (!data.name) return;
-    for (const [key, ms] of Object.entries(data.pending)) send(...key.split('.'), ms).catch(() => {});
+    await syncProfile();
+    await Promise.allSettled(Object.entries(data.pending).map(([key, ms]) => send(...key.split('.'), ms)));
+  }
+
+  /* Formulario de apodo y avatar (pantalla de victoria y ventana de perfil) */
+  function profileForm(intro, onSave) {
+    const keys = Object.keys(AVATARS);
+    let chosen = data.avatar || keys[Math.floor(Math.random() * keys.length)];
+    const input = el('input', { maxLength: 16, minLength: 2, required: true, placeholder: 'Tu apodo', autocomplete: 'nickname', value: data.name });
+    input.setAttribute('aria-label', 'Apodo');
+    const grid = el('div', { className: 'avatars' }, ...keys.map(key => {
+      const b = el('button', { type: 'button', textContent: key, title: AVATARS[key] });
+      b.setAttribute('aria-label', AVATARS[key]);
+      b.setAttribute('aria-pressed', key === chosen);
+      b.onclick = () => {
+        chosen = key;
+        for (const other of grid.children) other.setAttribute('aria-pressed', other === b);
+      };
+      return b;
+    }));
+    const form = el('form', { className: 'nick' },
+      el('p', { className: 'summary', textContent: intro }), grid,
+      el('div', { className: 'nick-row' }, input, el('button', { className: 'chip', textContent: 'Guardar' })));
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const name = input.value.trim().replace(/\s+/g, ' ');
+      input.setCustomValidity(/^[\p{L}\p{N} _-]{2,16}$/u.test(name) ? '' : 'De 2 a 16 letras, números, espacios o guiones.');
+      if (!input.reportValidity()) return;
+      data.unsynced = Boolean(data.id);              // ya puede tener tiempos guardados
+      data.name = name; data.avatar = chosen; data.id = data.id || uuid(); save();
+      refreshHome();
+      onSave();
+    });
+    input.addEventListener('input', () => input.setCustomValidity(''));
+    return form;
+  }
+
+  let profile;
+  function editProfile() {
+    if (!profile) {
+      profile = el('dialog', { className: 'rank-dialog' });
+      document.body.append(profile);
+    }
+    profile.replaceChildren(el('h2', { textContent: 'Tu perfil' }),
+      profileForm('Elige un animal y un apodo. Serán públicos en el ranking.', () => { profile.close(); flush(); }),
+      el('div', { className: 'rank-foot' }, el('button', { className: 'chip', textContent: 'Cancelar', onclick: () => profile.close() })));
+    profile.showModal();
+  }
+
+  /* Portada de cada juego: récord global y récord personal del nivel elegido */
+  const records = {};                      // por juego y nivel: lo último que dijo el servidor
+  let home = null;
+  function recordRow(tag, cls, avatar, label, name, value) {
+    const face = el('span', { className: 'face', textContent: avatar });
+    face.setAttribute('aria-hidden', 'true');
+    return el(tag, { className: 'record-row ' + cls }, face,
+      el('span', { className: 'who' }, el('small', { textContent: label }), el('b', { textContent: name })),
+      el('time', { textContent: value }));
+  }
+  function drawHome() {
+    const { box, game, level, localMs } = home;
+    const info = records[game + '.' + level];
+    const top = info && info.top;
+    const world = top
+      ? recordRow('div', 'world' + (top.mine ? ' mine' : ''), top.avatar || NO_AVATAR, top.mine ? 'Récord global · ¡es tuyo!' : 'Récord global', top.name, time(top.timeMs))
+      : recordRow('div', 'world', '🏆', 'Récord global',
+          !info ? 'Cargando…' : info.offline ? 'Sin conexión' : 'Nadie todavía', '—');
+    const best = Math.min(localMs || Infinity, info?.me?.timeMs || Infinity);
+    const mine = recordRow('button', 'personal', data.avatar || NO_AVATAR,
+      data.avatar ? 'Tu récord · cambiar avatar ✎' : 'Tu récord · elige tu avatar ✎',
+      data.name || 'Tú', best === Infinity ? '—' : time(best));
+    mine.type = 'button';
+    mine.onclick = editProfile;
+    box.replaceChildren(world, mine);
+  }
+  async function refreshHome() {
+    if (!home) return;
+    drawHome();
+    const { game, level } = home, key = game + '.' + level;
+    try {
+      const { top, me } = await api(`?game=${game}&level=${apiLevel(game, level)}`);
+      records[key] = { top: top[0], me };
+    } catch (e) { records[key] = records[key]?.top ? records[key] : { offline: true }; }
+    if (home.game === game && home.level === level) drawHome();
+  }
+  function showHome(box, game, level, localMs) {
+    home = { box, game, level, localMs };
+    refreshHome();
   }
 
   function table({ top, me }, limit) {
     if (!top.length) return el('p', { className: 'summary', textContent: 'Todavía no hay tiempos. Estrena el ranking.' });
-    const row = (pos, name, ms, mine) => el('li', { className: mine ? 'mine' : '' },
-      el('span', { textContent: pos }), el('b', { textContent: name }), el('time', { textContent: time(ms) }));
+    const row = (pos, avatar, name, ms, mine) => el('li', { className: mine ? 'mine' : '' },
+      el('span', { textContent: pos }), el('i', { textContent: avatar || NO_AVATAR }), el('b', { textContent: name }), el('time', { textContent: time(ms) }));
     const shown = top.slice(0, limit);
-    const list = el('ol', { className: 'rank-list' }, ...shown.map((s, i) => row(i + 1, s.name, s.timeMs, s.mine)));
-    if (me && me.position > shown.length) list.append(row(me.position, data.name || 'Tú', me.timeMs, true));
+    const list = el('ol', { className: 'rank-list' }, ...shown.map((s, i) => row(i + 1, s.avatar, s.name, s.timeMs, s.mine)));
+    if (me && me.position > shown.length) list.append(row(me.position, data.avatar, data.name || 'Tú', me.timeMs, true));
     return list;
   }
   const message = text => el('p', { className: 'summary', textContent: text });
@@ -65,27 +165,16 @@ const Ranking = (() => {
     const put = node => { if (mine === turn) box.replaceChildren(node); };
     async function go() {
       put(message('Guardando tu tiempo…'));
-      try { put(table(await send(game, level, timeMs), 5)); }
+      try { put(table(await send(game, apiLevel(game, level), timeMs), 5)); }
       catch (error) {
         put(message(error.status === 400 ? 'El ranking no ha aceptado este tiempo.' : 'Sin conexión con el ranking. Se enviará más tarde.'));
       }
     }
     if (data.name) return go();
-    const input = el('input', { id: 'nickname', maxLength: 16, minLength: 2, required: true, placeholder: 'Tu apodo', autocomplete: 'nickname' });
-    input.setAttribute('aria-label', 'Apodo');
-    const form = el('form', { className: 'nick' },
-      el('p', { className: 'summary', textContent: 'Entra en el ranking. Tu apodo será público.' }),
-      el('div', {}, input, el('button', { className: 'chip', textContent: 'Guardar' })));
-    form.addEventListener('submit', e => {
-      e.preventDefault();
-      const name = input.value.trim().replace(/\s+/g, ' ');
-      input.setCustomValidity(/^[\p{L}\p{N} _-]{2,16}$/u.test(name) ? '' : 'De 2 a 16 letras, números, espacios o guiones.');
-      if (!input.reportValidity()) return;
-      data.name = name; data.id = data.id || uuid(); save();
-      go();
-    });
-    input.addEventListener('input', () => input.setCustomValidity(''));
-    put(form);
+    // sin perfil todavía: guardamos el tiempo para enviarlo en cuanto lo cree
+    const key = game + '.' + apiLevel(game, level);
+    data.pending[key] = Math.min(timeMs, data.pending[key] ?? Infinity); save();
+    put(profileForm('Entra en el ranking. Elige animal y apodo; serán públicos.', () => go().then(flush)));
   }
 
   /* Ventana con la clasificación completa */
@@ -96,7 +185,7 @@ const Ranking = (() => {
     for (const b of tabs.children) b.setAttribute('aria-pressed', b.dataset.level === level);
     body.replaceChildren(message('Cargando…'));
     let node;
-    try { node = table(await api(`?game=${current.game}&level=${level}`), 20); }
+    try { node = table(await api(`?game=${current.game}&level=${apiLevel(current.game, level)}`), 20); }
     catch (e) { node = message('No se puede cargar el ranking. Revisa la conexión.'); }
     if (mine === request) body.replaceChildren(node);
   }
@@ -120,8 +209,9 @@ const Ranking = (() => {
       }
       try {
         await api('', { method: 'DELETE' });
-        data.id = null; data.name = ''; data.pending = {}; save();
-        resetForget(); load(current.level);
+        data.id = null; data.name = ''; data.avatar = ''; data.pending = {}; data.unsynced = false; save();
+        for (const key in records) delete records[key];
+        resetForget(); load(current.level); refreshHome();
       } catch (e) { forget.textContent = 'No se pudo borrar'; }
     } });
     const close = el('button', { className: 'chip', textContent: 'Cerrar', onclick: () => dialog.close() });
@@ -139,5 +229,5 @@ const Ranking = (() => {
 
   window.addEventListener('online', flush);
   flush();
-  return { submit, open };
+  return { submit, open, home: showHome };
 })();

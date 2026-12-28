@@ -1,35 +1,47 @@
 /* API del ranking. La base de datos D1 llega como env.entrenacocos (ver wrangler.jsonc).
    GET    /api/scores?game=sudoku&level=easy   top 20 (cabecera X-Player marca tu puesto)
-   POST   { game, level, playerId, name, timeMs }   guarda tu mejor tiempo
+   POST   { game, level, playerId, name, avatar, timeMs }   guarda tu mejor tiempo
+   PUT    { name, avatar } + cabecera X-Player  cambia tu perfil en todos tus tiempos
    DELETE cabecera X-Player                     borra todos tus tiempos
    El identificador del jugador nunca se devuelve: es lo que permite borrar. */
 
 const GAMES = ['boomdoku', 'sudoku'];
-const LEVELS = ['easy', 'medium', 'hard'];
+// Boomdoku usa medium10 y hard12 desde que esos niveles cambiaron de tamaño.
+const LEVELS = { boomdoku: ['easy', 'medium10', 'hard12'], sudoku: ['easy', 'medium', 'hard'] };
 const MIN_MS = {
-  boomdoku: { easy: 2000, medium: 5000, hard: 10000 },
+  boomdoku: { easy: 2000, medium10: 10000, hard12: 15000 },
   sudoku: { easy: 30000, medium: 45000, hard: 60000 }
 };
+// La misma lista que en public/ranking.js
+const AVATARS = ['🦉', '🐍', '🦊', '🐼', '🐸', '🐯', '🦁', '🐨', '🐙', '🦄', '🐢', '🐧', '🐝', '🦋', '🐬', '🦖'];
+const cleanName = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+const cleanAvatar = value => AVATARS.includes(value) ? value : '';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NAME = /^[\p{L}\p{N} _-]{2,16}$/u;
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
-const valid = (game, level) => GAMES.includes(game) && LEVELS.includes(level);
+const valid = (game, level) => GAMES.includes(game) && LEVELS[game].includes(level);
 
-let ready;   // crea la tabla la primera vez, así no hay que ejecutar SQL a mano
-const ensureTable = db => ready || (ready = db.batch([
-  db.prepare(`CREATE TABLE IF NOT EXISTS scores (
-    game TEXT NOT NULL, level TEXT NOT NULL, player_id TEXT NOT NULL,
-    name TEXT NOT NULL, time_ms INTEGER NOT NULL,
-    PRIMARY KEY (game, level, player_id))`),
-  db.prepare('CREATE INDEX IF NOT EXISTS idx_ranking ON scores (game, level, time_ms)')
-]).catch(error => { ready = null; throw error; }));
+let ready;   // crea o actualiza la tabla la primera vez, así no hay que ejecutar SQL a mano
+async function prepare(db) {
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS scores (
+      game TEXT NOT NULL, level TEXT NOT NULL, player_id TEXT NOT NULL,
+      name TEXT NOT NULL, time_ms INTEGER NOT NULL, avatar TEXT NOT NULL DEFAULT '',
+      PRIMARY KEY (game, level, player_id))`),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_ranking ON scores (game, level, time_ms)')
+  ]);
+  // bases de datos creadas antes de que existieran los avatares
+  try { await db.prepare("ALTER TABLE scores ADD COLUMN avatar TEXT NOT NULL DEFAULT ''").run(); }
+  catch (error) { if (!/duplicate column/i.test(error.message)) throw error; }
+}
+const ensureTable = db => ready || (ready = prepare(db).catch(error => { ready = null; throw error; }));
 
 async function ranking(db, game, level, playerId) {
   const { results } = await db.prepare(
-    'SELECT player_id, name, time_ms FROM scores WHERE game = ? AND level = ? ORDER BY time_ms, rowid LIMIT 20'
+    'SELECT player_id, name, avatar, time_ms FROM scores WHERE game = ? AND level = ? ORDER BY time_ms, rowid LIMIT 20'
   ).bind(game, level).all();
-  const top = results.map(r => ({ name: r.name, timeMs: r.time_ms, mine: r.player_id === playerId }));
+  const top = results.map(r => ({ name: r.name, avatar: r.avatar, timeMs: r.time_ms, mine: r.player_id === playerId }));
   let me = null;
   if (playerId) {
     const row = await db.prepare(
@@ -52,7 +64,7 @@ export async function onRequestGet({ request, env }) {
 
 export async function onRequestPost({ request, env }) {
   const b = await request.json().catch(() => null);
-  const name = typeof b?.name === 'string' ? b.name.trim().replace(/\s+/g, ' ') : '';
+  const name = cleanName(b?.name);
   if (!b || !valid(b.game, b.level) || !NAME.test(name) || !UUID.test(b.playerId) ||
       !Number.isInteger(b.timeMs) || b.timeMs < MIN_MS[b.game][b.level] || b.timeMs > 86400000) {
     return json({ error: 'Datos no válidos' }, 400);
@@ -60,11 +72,22 @@ export async function onRequestPost({ request, env }) {
   const db = env.entrenacocos;
   await ensureTable(db);
   await db.prepare(
-    `INSERT INTO scores (game, level, player_id, name, time_ms) VALUES (?, ?, ?, ?, ?)
+    `INSERT INTO scores (game, level, player_id, name, time_ms, avatar) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (game, level, player_id)
-     DO UPDATE SET name = excluded.name, time_ms = MIN(time_ms, excluded.time_ms)`
-  ).bind(b.game, b.level, b.playerId, name, b.timeMs).run();
+     DO UPDATE SET name = excluded.name, time_ms = MIN(time_ms, excluded.time_ms),
+       avatar = CASE WHEN excluded.avatar = '' THEN avatar ELSE excluded.avatar END`
+  ).bind(b.game, b.level, b.playerId, name, b.timeMs, cleanAvatar(b.avatar)).run();
   return json(await ranking(db, b.game, b.level, b.playerId));
+}
+
+export async function onRequestPut({ request, env }) {
+  const b = await request.json().catch(() => null);
+  const playerId = request.headers.get('X-Player');
+  const name = cleanName(b?.name), avatar = cleanAvatar(b?.avatar);
+  if (!UUID.test(playerId) || !NAME.test(name) || !avatar) return json({ error: 'Datos no válidos' }, 400);
+  await ensureTable(env.entrenacocos);
+  await env.entrenacocos.prepare('UPDATE scores SET name = ?, avatar = ? WHERE player_id = ?').bind(name, avatar, playerId).run();
+  return json({ ok: true });
 }
 
 export async function onRequestDelete({ request, env }) {

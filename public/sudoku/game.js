@@ -43,7 +43,7 @@
   function selectLevel(level) {
     store.level = level; save();
     document.querySelectorAll('.levels button').forEach(b => b.setAttribute('aria-checked', b.dataset.level === level));
-    $('home-best').textContent = store.best[level] ? `Mejor tiempo: ${fmt(store.best[level])}` : 'Aún sin récord en este nivel';
+    Ranking.home($('records'), 'sudoku', level, store.best[level]);
   }
   function goHome() {
     if (G && !G.over) { stopClock(); persist(); }

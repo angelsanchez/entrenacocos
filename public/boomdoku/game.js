@@ -3,37 +3,38 @@
   'use strict';
 
   const $ = id => document.getElementById(id);
-  const COLORS = ['#ff9aa8', '#ffd166', '#8fd6ff', '#a8e6a1', '#c9b0ff', '#ffb27a', '#7fe3d0', '#f6a6e8', '#d5df7a', '#cfd3e6'];
+  const COLORS = ['#ff9aa8', '#ffd166', '#8fd6ff', '#a8e6a1', '#c9b0ff', '#ffb27a', '#7fe3d0', '#f6a6e8', '#d5df7a', '#cfd3e6', '#7d9bff', '#c8a27c'];
   const NAMES = { easy: 'Fácil', medium: 'Media', hard: 'Difícil' };
   const LIVES = 3, DOUBLE_TAP = 320, KEY = 'boomdoku.v1';
   const EMPTY = 0, MARK = 1, WRONG = 2, MINE = 3;
+  const HINT_AFTER = { easy: 45, medium: 60, hard: 60 };   // segundos sin acertar para ofrecer la pista
   const engine = createBoomdokuEngine();
 
   /* ---------- Persistencia local ---------- */
-  const store = { level: 'easy', best: {}, sound: true, haptics: true, game: null };
+  const store = { level: 'easy', best: {}, sound: true, haptics: true, game: null, boards: 1 };
   try { Object.assign(store, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { /* sin almacenamiento */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* ignorar */ } };
 
+  /* Media y Difícil cambiaron de tamaño: sus récords y partidas anteriores ya no son comparables. */
+  if (store.boards !== 2) {
+    delete store.best.medium;
+    delete store.best.hard;
+    if (store.game && store.game.level !== 'easy') store.game = null;
+    store.boards = 2;
+    save();
+  }
+
   const { ctx, sfx, buzz, fmt, confetti } = createFx(store);
 
-  /* ---------- Suministro de tableros ---------- */
-  const fresh = {};                       // un tablero ya preparado por nivel
-  let worker = null;
-  const pending = new Set();               // evita encolar el mismo nivel dos veces
-  try {
-    const code = `const e=(${createBoomdokuEngine.toString()})();onmessage=m=>postMessage(e.generate(m.data));`;
-    worker = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
-    worker.onmessage = m => { pending.delete(m.data.level); fresh[m.data.level] = m.data; };
-    worker.onerror = () => { worker = null; };
-  } catch (e) { worker = null; }
-  const prepare = level => {
-    if (worker && !fresh[level] && !pending.has(level)) { pending.add(level); worker.postMessage(level); }
-  };
-
-  /* El banco de Difícil se varía con giros y espejos: 8 versiones de cada tablero. */
-  function fromBank() {
-    const n = 10, [regions, solution] = BOOMDOKU_HARD[Math.floor(Math.random() * BOOMDOKU_HARD.length)].split('|');
-    const t = Math.floor(Math.random() * 8);
+  /* ---------- Suministro de tableros ----------
+     Fácil se genera al momento. Media y Difícil salen del banco (boards.js),
+     variado con giros, espejos y colores al azar. */
+  function fromBank(level) {
+    const list = BOOMDOKU_BANK[level];
+    const [regions, solution] = list[Math.floor(Math.random() * list.length)].split('|');
+    const n = solution.length, t = Math.floor(Math.random() * 8);
+    const colors = [...Array(n).keys()];
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [colors[i], colors[j]] = [colors[j], colors[i]]; }
     const move = (r, c) => {
       if (t & 1) c = n - 1 - c;
       if (t & 2) r = n - 1 - r;
@@ -42,17 +43,12 @@
     const reg = [], sol = [];
     for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
       const [a, b] = move(r, c);
-      reg[a * n + b] = +regions[r * n + c];
-      if (+solution[r] === c) sol[a] = b;
+      reg[a * n + b] = colors[parseInt(regions[r * n + c], 36)];
+      if (parseInt(solution[r], 36) === c) sol[a] = b;
     }
-    return { level: 'hard', n, regions: reg, solution: sol };
+    return { level, n, regions: reg, solution: sol };
   }
-  function takeBoard(level) {
-    const board = fresh[level] || (level === 'hard' ? fromBank() : engine.generate(level));
-    delete fresh[level];
-    prepare(level);
-    return board;
-  }
+  const takeBoard = level => BOOMDOKU_BANK[level] ? fromBank(level) : engine.generate(level);
 
   /* ---------- Estado de partida ---------- */
   let G = null, cells = [], clock = null, since = 0, busy = false, focusIdx = 0;
@@ -61,7 +57,7 @@
   function startClock() {
     stopClock();
     since = Date.now();
-    clock = setInterval(() => { $('timer').textContent = fmt(elapsed()); }, 250);
+    clock = setInterval(() => { $('timer').textContent = fmt(elapsed()); updateHint(); }, 250);
   }
   function stopClock() {
     if (G && since) G.elapsed += Date.now() - since;
@@ -91,24 +87,26 @@
   function selectLevel(level) {
     store.level = level; save();
     document.querySelectorAll('.levels button').forEach(b => b.setAttribute('aria-checked', b.dataset.level === level));
-    $('home-best').textContent = store.best[level] ? `Mejor tiempo: ${fmt(store.best[level])}` : 'Aún sin récord en este nivel';
-    prepare(level);
+    Ranking.home($('records'), 'boomdoku', level, store.best[level]);
   }
 
   function newGame(level) {
     const b = takeBoard(level);
-    open({ level, n: b.n, regions: b.regions, solution: b.solution, cells: new Array(b.n * b.n).fill(EMPTY), lives: LIVES, elapsed: 0, over: false });
+    open({ level, n: b.n, regions: b.regions, solution: b.solution, cells: new Array(b.n * b.n).fill(EMPTY), lives: LIVES, elapsed: 0, over: false, lastFound: 0, hintUsed: false });
   }
 
   function open(game) {
     G = game; busy = false; drag = null; lastTap = null; focusIdx = 0;
     $('level-name').textContent = `${NAMES[G.level]} · ${G.n} × ${G.n}`;
     $('game').classList.remove('shake');
+    $('game').classList.toggle('big', G.n >= 10);
     buildBoard(); renderLives(); renderMines();
+    $('clue-text').hidden = true;
     resetRestart();
     show('game');
     $('timer').textContent = fmt(G.elapsed);
     startClock();
+    updateHint();
     persist();
   }
 
@@ -191,6 +189,9 @@
     if (G.solution[r] === i % G.n) {
       G.cells[i] = MINE;
       paint(i); renderMines(); sfx.found(); buzz(30);
+      G.lastFound = elapsed();
+      $('clue-text').hidden = true;
+      updateHint();
       const count = foundRegions().size;
       $('live').textContent = `Mina encontrada. Quedan ${G.n - count}.`;
       if (count === G.n) finish(true);
@@ -205,6 +206,57 @@
       if (!G.lives) finish(false);
     }
     persist();
+  }
+
+  /* ---------- Pista: una por partida, tras un rato sin acertar ---------- */
+  function updateHint() {
+    if (!G) return;
+    const ready = !G.over && !G.hintUsed && elapsed() - (G.lastFound || 0) >= HINT_AFTER[G.level] * 1000;
+    $('clue').hidden = !ready;
+    $('how').hidden = ready || !$('clue-text').hidden;
+  }
+
+  function spotlight(group) {
+    cells.forEach((el, i) => {
+      el.classList.remove('spot');
+      if (group.includes(i)) { void el.offsetWidth; el.classList.add('spot'); }
+    });
+  }
+
+  function useHint() {
+    if (busy || G.over || G.hintUsed) return;
+    const n = G.n, found = G.cells.map((v, i) => v === MINE ? i : -1).filter(i => i >= 0);
+    // las minas pendientes, empezando por la siguiente que se puede deducir
+    const { order } = engine.solve(n, G.regions, engine.LEVELS[G.level], found);
+    const pending = G.solution.map((c, r) => r * n + c).filter(i => !found.includes(i) && !order.includes(i));
+    const all = [...G.cells.keys()];
+    let fallback = null;
+    for (const mine of [...order, ...pending]) {
+      const color = all.filter(i => G.regions[i] === G.regions[mine]);
+      const row = all.filter(i => Math.floor(i / n) === Math.floor(mine / n));
+      const free = group => group.filter(i => i !== mine && G.cells[i] === EMPTY);
+      const useRow = free(row).length > free(color).length;
+      const group = useRow ? row : color, discard = free(group);
+      const mistake = G.cells[mine] === MARK;          // el jugador había tachado la mina
+      if (!discard.length && !mistake) { fallback = fallback || color; continue; }
+      if (mistake) { G.cells[mine] = EMPTY; paint(mine); }
+      discard.forEach(i => { G.cells[i] = MARK; paint(i, true); });
+      G.hintUsed = true;
+      showClue((mistake ? 'Habías tachado una mina y la he destachado. ' : '') +
+        `En ${useRow ? 'la fila' : 'el color'} que parpadea solo queda una casilla: ahí hay una mina.`);
+      spotlight(group);
+      sfx.found(); buzz(30);
+      persist();
+      return;
+    }
+    // nada que descartar: señalamos la casilla ya evidente sin gastar la pista
+    if (fallback) { showClue('Mira el color que parpadea: solo le queda una casilla libre.'); spotlight(fallback); }
+  }
+  function showClue(text) {
+    $('clue-text').textContent = text;
+    $('clue-text').hidden = false;
+    $('live').textContent = text;
+    updateHint();
   }
 
   function miniBoard() {
@@ -231,7 +283,7 @@
       if (won) {
         $('win-time').textContent = fmt(time);
         $('record').hidden = !record;
-        $('win-summary').textContent = `${NAMES[G.level]} · ${errors === 0 ? 'sin errores' : errors === 1 ? '1 error' : errors + ' errores'}` +
+        $('win-summary').textContent = `${NAMES[G.level]} · ${errors === 0 ? 'sin errores' : errors === 1 ? '1 error' : errors + ' errores'}${G.hintUsed ? ' · con pista' : ''}` +
           (!record && previous ? ` · récord ${fmt(previous)}` : '');
         $('win-board').innerHTML = miniBoard();
         confetti($('confetti'), COLORS); sfx.win(); show('win');
@@ -328,6 +380,7 @@
     restartTimer = setTimeout(resetRestart, 2500);
   });
   $('exit').addEventListener('click', goHome);
+  $('clue').addEventListener('click', useHint);
   $('ranking').addEventListener('click', () => Ranking.open('boomdoku', store.level));
   document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goHome));
   document.querySelectorAll('[data-again]').forEach(b => b.addEventListener('click', () => newGame(G.level)));
