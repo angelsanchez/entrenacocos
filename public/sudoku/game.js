@@ -10,9 +10,11 @@
   const boxOf = i => Math.floor(i / 27) * 3 + Math.floor((i % 9) / 3);
   const peers = (a, b) => Math.floor(a / 9) === Math.floor(b / 9) || a % 9 === b % 9 || boxOf(a) === boxOf(b);
 
-  const store = { level: 'easy', best: {}, sound: true, haptics: true, game: null };
+  const store = { level: 'easy', sound: true, haptics: true, game: null };
   try { Object.assign(store, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { /* sin almacenamiento */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* ignorar */ } };
+  delete store.best;                 // los tiempos solo se guardan en el servidor
+  save();
   const { ctx, sfx, buzz, fmt, confetti } = createFx(store);
 
   let G = null, cells = [], clock = null, since = 0, selected = 0, noteMode = false;
@@ -43,10 +45,11 @@
   function selectLevel(level) {
     store.level = level; save();
     document.querySelectorAll('.levels button').forEach(b => b.setAttribute('aria-checked', b.dataset.level === level));
-    Ranking.home($('records'), 'sudoku', level, store.best[level]);
+    Ranking.home($('records'), 'sudoku', level);
   }
   function goHome() {
     if (G && !G.over) { stopClock(); persist(); }
+    Ranking.leave();
     $('resume').hidden = !store.game;
     if (store.game) $('resume').textContent = `Continuar ${NAMES[store.game.level]} · ${fmt(store.game.elapsed)}`;
     selectLevel(store.level);
@@ -57,12 +60,13 @@
     open({ level, puzzle: b.puzzle, solution: b.solution, values: b.puzzle.slice(), notes: new Array(81).fill(0), lives: LIVES, elapsed: 0, over: false });
   }
   function open(game) {
-    G = game; busy = false; wrong = null; clearTimeout(wrongTimer);
+    G = game; busy = false; wrong = null; clearTimeout(wrongTimer); streak = 0;
+    Ranking.leave();
     selected = G.values.indexOf(0);
     setNoteMode(false); resetRestart();
     $('level-name').textContent = NAMES[G.level];
     $('game').classList.remove('shake');
-    renderLives(); render();
+    renderLives(); render(); dealBoard();
     show('game');
     $('timer').textContent = fmt(G.elapsed);
     startClock(); persist();
@@ -84,13 +88,36 @@
     $('pad').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(v => `<button data-v="${v}">${v}<small></small></button>`).join('');
   }
 
+  /* Las casillas entran en cascada */
+  let dealTimer = 0, streak = 0;
+  function dealBoard() {
+    cells.forEach((el, i) => el.style.setProperty('--d', Math.floor(i / 9) + i % 9));
+    $('board').classList.add('intro');
+    clearTimeout(dealTimer);
+    dealTimer = setTimeout(() => $('board').classList.remove('intro'), 1000);
+  }
+  /* Al completar una fila, columna o caja, se ilumina como una ola */
+  function celebrate(i) {
+    const groups = [j => Math.floor(j / 9) === Math.floor(i / 9), j => j % 9 === i % 9, j => boxOf(j) === boxOf(i)]
+      .map(inside => [...G.values.keys()].filter(inside))
+      .filter(group => group.every(j => G.values[j]));
+    const done = new Set(groups.flat());
+    done.forEach(j => {
+      const el = cells[j];
+      el.style.setProperty('--d', Math.abs(Math.floor(j / 9) - Math.floor(i / 9)) + Math.abs(j % 9 - i % 9));
+      el.classList.remove('glow'); void el.offsetWidth; el.classList.add('glow');
+    });
+    return groups.length;
+  }
+
   const notesHtml = m => '<span class="notes">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(v => `<i style="font-style:normal">${m & (1 << (v - 1)) ? v : ''}</i>`).join('') + '</span>';
 
   function render(popped) {
     const value = G.values[selected];
     cells.forEach((el, i) => {
       const bad = wrong && wrong.i === i, v = bad ? wrong.v : G.values[i];
-      el.className = 'cell' + (G.puzzle[i] ? ' given' : '') +
+      const glow = el.classList.contains('glow') ? ' glow' : '';
+      el.className = 'cell' + glow + (G.puzzle[i] ? ' given' : '') +
         (i === selected ? ' selected' : value && G.values[i] === value ? ' same' : peers(i, selected) ? ' peer' : '') +
         (bad ? ' error flash' : '') + (i === popped ? ' placed' : '');
       el.tabIndex = i === selected ? 0 : -1;
@@ -108,6 +135,7 @@
 
   const heart = cls => `<svg class="${cls}" viewBox="0 0 24 24"><use href="#i-heart"/></svg>`;
   function renderLives(losing) {
+    $('lives').classList.toggle('last', G.lives === 1);
     let html = '';
     for (let i = 0; i < LIVES; i++) html += heart(i < G.lives ? '' : (losing && i === G.lives ? 'losing' : 'gone'));
     $('lives').innerHTML = html;
@@ -133,9 +161,14 @@
     if (G.solution[i] === v) {
       G.values[i] = v; G.notes[i] = 0; wrong = null;
       sfx.found(); buzz(30); render(i);
+      streak++;
+      if (celebrate(i)) { UI.burst(cells[i]); UI.pop(cells[i], '¡Completado!'); }
+      else if (streak % 5 === 0) UI.pop(cells[i], `¡Racha x${streak}!`, 'combo');
       if (G.values.every(Boolean)) finish(true);
     } else {
       G.lives--;
+      streak = 0;
+      UI.pop(cells[i], '¡Ups!', 'bad');
       wrong = { i, v };
       clearTimeout(wrongTimer);
       wrongTimer = setTimeout(() => { wrong = null; if (!G.over) render(); }, 900);
@@ -164,21 +197,20 @@
   function finish(won) {
     stopClock();
     G.over = true; busy = true;
-    const game = G, time = G.elapsed, previous = store.best[G.level];
-    const record = won && (!previous || time < previous);
-    if (record) store.best[G.level] = time;
+    const game = G, time = G.elapsed;
     persist();
     setTimeout(() => {
       if (G !== game || $('game').hidden) return;
       const errors = LIVES - G.lives;
       if (won) {
-        $('win-time').textContent = fmt(time);
-        $('record').hidden = !record;
-        $('win-summary').textContent = `${NAMES[G.level]} · ${errors === 0 ? 'sin errores' : errors === 1 ? '1 error' : errors + ' errores'}` +
-          (!record && previous ? ` · récord ${fmt(previous)}` : '');
+        $('win-summary').textContent = `${NAMES[G.level]} · ${errors === 0 ? 'sin errores' : errors === 1 ? '1 error' : errors + ' errores'}`;
         $('win-board').innerHTML = miniBoard();
+        const stars = Math.max(1, 3 - errors);
+        [...$('win-stars').children].forEach((el, i) => { el.className = i < stars ? 'on' : ''; el.style.setProperty('--i', i); });
+        $('win-stars').setAttribute('aria-label', `${stars} de 3 estrellas`);
         confetti($('confetti'), COLORS); sfx.win(); show('win');
-        Ranking.submit($('win-rank'), 'sudoku', G.level, time);
+        UI.countUp($('win-time'), time, fmt);
+        Ranking.win({ box: $('win-rank'), badge: $('record'), game: 'sudoku', level: G.level, timeMs: time });
       } else {
         const todo = G.puzzle.filter(v => !v).length, done = G.values.filter(Boolean).length - (81 - todo);
         $('lose-summary').textContent = `Rellenaste ${done} de ${todo} casillas en ${fmt(time)} · ${NAMES[G.level]}`;
@@ -207,7 +239,6 @@
   $('notes').addEventListener('click', () => setNoteMode(!noteMode));
   $('erase').addEventListener('click', erase);
   $('exit').addEventListener('click', goHome);
-  $('ranking').addEventListener('click', () => Ranking.open('sudoku', store.level));
   document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goHome));
   document.querySelectorAll('[data-again]').forEach(b => b.addEventListener('click', () => newGame(G.level)));
   document.querySelectorAll('.levels button').forEach(b => b.addEventListener('click', () => selectLevel(b.dataset.level)));
@@ -228,7 +259,7 @@
   if (!navigator.vibrate) $('set-haptics').hidden = true;
 
   document.addEventListener('keydown', e => {
-    if ($('game').hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    if ($('game').hidden || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -9, ArrowDown: 9 }[e.key];
     if (step) {
       const next = selected + step;
@@ -239,9 +270,14 @@
     else return;
     e.preventDefault();
   });
+  // con una ventana abierta (perfil o ranking) el cronómetro se detiene
+  document.addEventListener('ec:modal', e => {
+    if (!G || G.over || $('game').hidden) return;
+    if (e.detail) { stopClock(); persist(); } else startClock();
+  });
   document.addEventListener('visibilitychange', () => {
     if (!G || G.over || $('game').hidden) return;
-    if (document.hidden) { stopClock(); persist(); } else startClock();
+    if (document.hidden) { stopClock(); persist(); } else if (!document.querySelector('dialog[open]')) startClock();
   });
   window.addEventListener('pagehide', () => { if (G && !G.over && !$('game').hidden) persist(); });
 

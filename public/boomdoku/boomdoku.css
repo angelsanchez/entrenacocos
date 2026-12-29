@@ -8,16 +8,14 @@
 #game.big .board-wrap { width: calc(100% + 20px); max-width: min(100% + 20px, max(300px, 100vh - 280px)); flex: none; }
 #game.big .borders path { stroke-width: 2.5; }
 #game.big .cell .x line { stroke-width: 13; }
+#game.big .board.intro .cell { animation-delay: calc(var(--d) * 16ms); }
 
 /* Pista */
 .help { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 42px; }
-.clue { background: var(--spark); color: var(--ink); font-weight: 800; padding: 11px 22px; animation: pop .5s 2; }
+.clue { background: var(--spark); color: var(--ink); font-weight: 700; padding: 11px 22px; box-shadow: 0 4px 0 var(--spark-edge); animation: pop .5s 2; }
 .clue-text { margin: 0; max-width: 36ch; text-align: center; font-size: 14px; color: var(--spark); }
 .cell.spot { animation: spot .7s ease-in-out 4; }
 @keyframes spot { 50% { filter: brightness(1.35) saturate(1.4); box-shadow: inset 0 0 0 3px #fff; } }
 
 @media (max-height: 640px) { .help .hint { display: none; } }
-@media (prefers-reduced-motion: reduce) {
-  .clue { animation: none; }
-  .cell.spot { animation: none; box-shadow: inset 0 0 0 3px #fff; }
-}
+@media (prefers-reduced-motion: reduce) { .cell.spot { box-shadow: inset 0 0 0 3px #fff; } }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1d2245">
+<meta name="theme-color" content="#1b1446">
 <meta name="description" content="Boomdoku y Sudoku: dos juegos de lógica para jugar en el móvil o el ordenador.">
 <title>Entrenacocos</title>
 <link rel="stylesheet" href="theme.css">
@@ -11,9 +11,10 @@
 <body>
 <main id="app">
   <section class="screen" id="hub">
+    <header class="appbar"><div class="player-slot"></div></header>
     <header class="brand">
-      <h1 class="logo">ENTRENA<br><em>COCOS</em></h1>
-      <p>Dos juegos de lógica. Sin cuentas y sin prisas.</p>
+      <h1 class="logo" aria-label="Entrenacocos"><span class="word" aria-hidden="true">ENTRENA</span><span class="word" aria-hidden="true">COCOS</span></h1>
+      <p>Dos juegos de lógica. Elige uno y a por el podio.</p>
     </header>
     <nav class="games">
       <a class="game-card" href="boomdoku/index.html">
@@ -34,5 +35,7 @@
     </nav>
   </section>
 </main>
+<script src="ui.js"></script>
+<script src="ranking.js"></script>
 </body>
 </html>

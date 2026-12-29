@@ -11,18 +11,17 @@
   const engine = createBoomdokuEngine();
 
   /* ---------- Persistencia local ---------- */
-  const store = { level: 'easy', best: {}, sound: true, haptics: true, game: null, boards: 1 };
+  const store = { level: 'easy', sound: true, haptics: true, game: null, boards: 1 };
   try { Object.assign(store, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { /* sin almacenamiento */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* ignorar */ } };
 
-  /* Media y Difícil cambiaron de tamaño: sus récords y partidas anteriores ya no son comparables. */
+  delete store.best;                 // los tiempos solo se guardan en el servidor
+  /* Media y Difícil cambiaron de tamaño: las partidas a medias anteriores ya no sirven. */
   if (store.boards !== 2) {
-    delete store.best.medium;
-    delete store.best.hard;
     if (store.game && store.game.level !== 'easy') store.game = null;
     store.boards = 2;
-    save();
   }
+  save();
 
   const { ctx, sfx, buzz, fmt, confetti } = createFx(store);
 
@@ -78,6 +77,7 @@
   function goHome() {
     if (G && !G.over) { stopClock(); persist(); }
     drag = null;
+    Ranking.leave();
     $('resume').hidden = !store.game;
     if (store.game) $('resume').textContent = `Continuar ${NAMES[store.game.level]} · ${fmt(store.game.elapsed)}`;
     selectLevel(store.level);
@@ -87,7 +87,7 @@
   function selectLevel(level) {
     store.level = level; save();
     document.querySelectorAll('.levels button').forEach(b => b.setAttribute('aria-checked', b.dataset.level === level));
-    Ranking.home($('records'), 'boomdoku', level, store.best[level]);
+    Ranking.home($('records'), 'boomdoku', level);
   }
 
   function newGame(level) {
@@ -96,11 +96,12 @@
   }
 
   function open(game) {
-    G = game; busy = false; drag = null; lastTap = null; focusIdx = 0;
+    G = game; busy = false; drag = null; lastTap = null; focusIdx = 0; combo = 0;
+    Ranking.leave();
     $('level-name').textContent = `${NAMES[G.level]} · ${G.n} × ${G.n}`;
     $('game').classList.remove('shake');
     $('game').classList.toggle('big', G.n >= 10);
-    buildBoard(); renderLives(); renderMines();
+    buildBoard(); renderLives(); renderMines(); dealBoard();
     $('clue-text').hidden = true;
     resetRestart();
     show('game');
@@ -139,6 +140,26 @@
     cells.forEach((_, i) => paint(i, false));
   }
 
+  /* Las casillas entran en cascada */
+  let dealTimer = 0, combo = 0;
+  function dealBoard() {
+    const board = $('board');
+    cells.forEach((el, i) => el.style.setProperty('--d', Math.floor(i / G.n) + i % G.n));
+    board.classList.add('intro');
+    clearTimeout(dealTimer);
+    dealTimer = setTimeout(() => board.classList.remove('intro'), 1100);
+  }
+  /* La región de la mina encontrada se ilumina como una ola */
+  function celebrate(mine) {
+    const r = Math.floor(mine / G.n), c = mine % G.n;
+    cells.forEach((el, i) => {
+      el.classList.remove('glow');
+      if (G.regions[i] !== G.regions[mine]) return;
+      el.style.setProperty('--d', Math.abs(Math.floor(i / G.n) - r) + Math.abs(i % G.n - c));
+      void el.offsetWidth; el.classList.add('glow');
+    });
+  }
+
   function paint(i, animate) {
     const v = G.cells[i], el = cells[i];
     if (v === EMPTY) el.innerHTML = '';
@@ -151,6 +172,7 @@
 
   const heart = cls => `<svg class="${cls}" viewBox="0 0 24 24"><use href="#i-heart"/></svg>`;
   function renderLives(losing) {
+    $('lives').classList.toggle('last', G.lives === 1);
     let html = '';
     for (let i = 0; i < LIVES; i++) html += heart(i < G.lives ? '' : (losing && i === G.lives ? 'losing' : 'gone'));
     $('lives').innerHTML = html;
@@ -189,6 +211,10 @@
     if (G.solution[r] === i % G.n) {
       G.cells[i] = MINE;
       paint(i); renderMines(); sfx.found(); buzz(30);
+      combo++;
+      celebrate(i);
+      UI.burst(cells[i], [COLORS[G.regions[i]], '#fff', '#ffd23f']);
+      UI.pop(cells[i], combo > 1 ? `¡Combo x${combo}!` : ['¡Bien!', '¡Boom!', '¡Ahí está!'][Math.floor(Math.random() * 3)], combo > 1 ? 'combo' : '');
       G.lastFound = elapsed();
       $('clue-text').hidden = true;
       updateHint();
@@ -198,6 +224,8 @@
     } else {
       G.cells[i] = WRONG;
       G.lives--;
+      combo = 0;
+      UI.pop(cells[i], '¡Ups!', 'bad');
       paint(i, true); renderLives(true); sfx.boom(); buzz([80, 40, 160]);
       for (const [el, cls] of [[$('game'), 'shake'], [cells[i], 'flash']]) {
         el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
@@ -274,20 +302,19 @@
     stopClock();
     G.over = true; busy = true; drag = null;
     const time = G.elapsed, game = G;
-    let record = false, previous = store.best[G.level];
-    if (won && (!previous || time < previous)) { store.best[G.level] = time; record = true; }
     persist();
     setTimeout(() => {
       if (G !== game || $('game').hidden) return;   // el jugador ya salió
       const errors = LIVES - G.lives;
       if (won) {
-        $('win-time').textContent = fmt(time);
-        $('record').hidden = !record;
-        $('win-summary').textContent = `${NAMES[G.level]} · ${errors === 0 ? 'sin errores' : errors === 1 ? '1 error' : errors + ' errores'}${G.hintUsed ? ' · con pista' : ''}` +
-          (!record && previous ? ` · récord ${fmt(previous)}` : '');
+        $('win-summary').textContent = `${NAMES[G.level]} · ${errors === 0 ? 'sin errores' : errors === 1 ? '1 error' : errors + ' errores'}${G.hintUsed ? ' · con pista' : ''}`;
         $('win-board').innerHTML = miniBoard();
+        const stars = Math.max(1, 3 - errors);
+        [...$('win-stars').children].forEach((el, i) => { el.className = i < stars ? 'on' : ''; el.style.setProperty('--i', i); });
+        $('win-stars').setAttribute('aria-label', `${stars} de 3 estrellas`);
         confetti($('confetti'), COLORS); sfx.win(); show('win');
-        Ranking.submit($('win-rank'), 'boomdoku', G.level, time);
+        UI.countUp($('win-time'), time, fmt);
+        Ranking.win({ box: $('win-rank'), badge: $('record'), game: 'boomdoku', level: G.level, timeMs: time });
       } else {
         $('lose-summary').textContent = `Encontraste ${foundRegions().size} de ${G.n} minas en ${fmt(time)} · ${NAMES[G.level]}`;
         $('lose-board').innerHTML = miniBoard();
@@ -381,7 +408,6 @@
   });
   $('exit').addEventListener('click', goHome);
   $('clue').addEventListener('click', useHint);
-  $('ranking').addEventListener('click', () => Ranking.open('boomdoku', store.level));
   document.querySelectorAll('[data-home]').forEach(b => b.addEventListener('click', goHome));
   document.querySelectorAll('[data-again]').forEach(b => b.addEventListener('click', () => newGame(G.level)));
   document.querySelectorAll('.levels button').forEach(b => b.addEventListener('click', () => selectLevel(b.dataset.level)));
@@ -398,9 +424,14 @@
   }
   if (!navigator.vibrate) $('set-haptics').hidden = true;   // p. ej. Safari en iOS
 
+  // con una ventana abierta (perfil o ranking) el cronómetro se detiene
+  document.addEventListener('ec:modal', e => {
+    if (!G || G.over || $('game').hidden) return;
+    if (e.detail) { drag = null; stopClock(); persist(); } else startClock();
+  });
   document.addEventListener('visibilitychange', () => {
     if (!G || G.over || $('game').hidden) return;
-    if (document.hidden) { stopClock(); persist(); } else startClock();
+    if (document.hidden) { stopClock(); persist(); } else if (!document.querySelector('dialog[open]')) startClock();
   });
   window.addEventListener('pagehide', () => { if (G && !G.over && !$('game').hidden) persist(); });
 
